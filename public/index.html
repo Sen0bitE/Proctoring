@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Экзаменационный портал с ИИ-прокторингом</title>
+  <link rel="stylesheet" href="style.css">
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd" crossorigin="anonymous"></script>
+</head>
+<body>
+
+  <!-- Экран 1: Ввод ФИО и проверка оборудования -->
+  <div id="setup-modal">
+    <div class="modal-card">
+      <div class="brand-badge">iSpring Proctoring</div>
+      <h2>Идентификация студента</h2>
+      <p id="device-info" class="badge">Загрузка ИИ-модулей...</p>
+      
+      <div class="input-form">
+        <div class="input-group">
+          <label for="student-fio">ФИО сдающего:</label>
+          <input type="text" id="student-fio" placeholder="Введите ФИО..." required autocomplete="off" />
+        </div>
+      </div>
+
+      <div class="rules">
+        <p><strong>Порядок прохождения:</strong></p>
+        <ul>
+          <li>Сначала выполните вход в систему iSpring и откройте нужный тест</li>
+          <li>Когда тест будет готов, нажмите кнопку <b>«Начать экзамен»</b></li>
+          <li>До нажатия кнопки баллы доверия не списываются</li>
+        </ul>
+      </div>
+
+      <button id="start-btn" disabled>Загрузка...</button>
+    </div>
+  </div>
+
+  <!-- Экран 2: Окно iSpring + Панель управления -->
+  <div id="exam-wrapper" class="hidden">
+    <header id="exam-header">
+      <div class="header-left">
+        <span id="status-dot" class="dot" style="background: #94a3b8; box-shadow: none; animation: none;"></span>
+        <span id="student-display">Студент: —</span>
+      </div>
+      
+      <!-- Блок режима ожидания (показывается при входе в iSpring) -->
+      <div id="pre-exam-controls" style="display: flex; align-items: center; gap: 14px;">
+        <span style="font-size: 12px; color: #64748b;">Войдите в iSpring, откройте тест и нажмите:</span>
+        <button id="begin-proctoring-btn" style="padding: 7px 16px; background: #1f3762; color: #fff; border: none; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer;">
+          Начать экзамен
+        </button>
+      </div>
+
+      <!-- Блок активного прокторинга (появляется ТОЛЬКО после нажатия "Начать экзамен") -->
+      <div id="active-trust-controls" class="trust-container hidden">
+        <span>Индекс доверия:</span>
+        <div class="progress-bar-bg">
+          <div id="trust-fill" style="width: 100%;"></div>
+        </div>
+        <span id="trust-label">100%</span>
+      </div>
+    </header>
+
+    <main id="exam-viewport">
+      <iframe 
+        id="test-frame" 
+        src="about:blank" 
+        frameborder="0"
+        allow="camera; microphone; fullscreen; autoplay; display-capture"
+      ></iframe>
+    </main>
+
+    <!-- Служебные элементы -->
+    <video id="webcam-preview" autoplay muted playsinline class="video-ghost"></video>
+    <video id="screen-preview" autoplay muted playsinline class="video-ghost"></video>
+    <canvas id="snapshot-canvas" class="video-ghost"></canvas>
+  </div>
+
+  <script src="proctor.js"></script>
+</body>
+</html>
