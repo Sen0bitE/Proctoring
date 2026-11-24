@@ -28,6 +28,11 @@ const studentDisplay = document.getElementById('student-display');
 const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) 
                  || (navigator.maxTouchPoints && navigator.maxTouchPoints > 2);
 
+
+                 if (window.self !== window.top) {
+  // Мы находимся внутри iframe — не запускаем второй прокторинг
+  throw new Error('Proctor script blocked inside iframe');
+}
 function getTodayDateString() {
   const d = new Date();
   const pad = (n) => String(n).padStart(2, '0');

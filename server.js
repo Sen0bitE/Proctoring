@@ -4,7 +4,7 @@ const WebSocket = require('ws');
 const fs = require('fs');
 const path = require('path');
 const cors = require('cors');
-const { createProxyMiddleware } = require('http-proxy-middleware');
+const { createProxyMiddleware, responseInterceptor } = require('http-proxy-middleware');
 
 const app = express();
 const server = http.createServer(app);
@@ -44,7 +44,12 @@ app.use(cors({ origin: true, credentials: true }));
 // ==========================================
 // 1. ТОЛЬКО НАШИ ФАЙЛЫ И API ПРОКТОРИНГА
 // ==========================================
-app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+app.get('/', (req, res, next) => {
+  if (req.headers['sec-fetch-dest'] === 'iframe') {
+    return next(); // запрос пришёл изнутри iframe — передаём дальше в прокси iSpring
+  }
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
 app.get('/style.css', (req, res) => res.sendFile(path.join(__dirname, 'public', 'style.css')));
 app.get('/proctor.js', (req, res) => res.sendFile(path.join(__dirname, 'public', 'proctor.js')));
 
@@ -98,34 +103,71 @@ const ispringProxy = createProxyMiddleware({
   changeOrigin: true,
   secure: true,
   ws: true,
+  selfHandleResponse: true, // нужно для переписывания ссылок в теле ответа
   proxyTimeout: 30000,
   timeout: 30000,
   cookieDomainRewrite: { '*': '' },
   on: {
-    proxyReq: (proxyReq) => {
+    proxyReq: (proxyReq, req) => {
       proxyReq.setHeader('Host', 'leskadr.ispringonline.ru');
-      proxyReq.setHeader('Origin', ISPRING_BASE_DOMAIN);
-      proxyReq.setHeader('Referer', `${ISPRING_BASE_DOMAIN}/login`);
+      proxyReq.setHeader('Referer', `${ISPRING_BASE_DOMAIN}/`);
+      proxyReq.removeHeader('sec-fetch-dest');
+      proxyReq.removeHeader('sec-fetch-mode');
+      proxyReq.removeHeader('sec-fetch-site');
+
+      if (req.url.includes('/proxy/') || req.url.includes('standalone_quiz')) {
+        console.log('[PROXY QUIZ REQ]:', req.method, req.url);
+        console.log('  Cookie:', req.headers.cookie ? 'ЕСТЬ' : 'НЕТ');
+      }
     },
-    proxyRes: (proxyRes) => {
+proxyRes: responseInterceptor(async (responseBuffer, proxyRes, req, res) => {
+      if (proxyRes.headers['location']) {
+        const cleanLocation = proxyRes.headers['location']
+          .replace('https://leskadr.ispringonline.ru', '')
+          .replace('http://leskadr.ispringonline.ru', '');
+        proxyRes.headers['location'] = cleanLocation;
+        res.setHeader('Location', cleanLocation);
+      }
+
       delete proxyRes.headers['x-frame-options'];
       delete proxyRes.headers['content-security-policy'];
+      delete proxyRes.headers['content-security-policy-report-only'];
       delete proxyRes.headers['frame-options'];
 
-      if (proxyRes.headers['location']) {
-        proxyRes.headers['location'] = proxyRes.headers['location']
-          .replace(ISPRING_BASE_DOMAIN, '');
+      res.removeHeader('X-Frame-Options');
+      res.removeHeader('Content-Security-Policy');
+      res.removeHeader('Content-Security-Policy-Report-Only');
+
+      const code = proxyRes.statusCode;
+      if (code === 301 || code === 302 || code === 307 || code === 308) {
+        return responseBuffer;
       }
 
-      if (proxyRes.headers['set-cookie']) {
-        proxyRes.headers['set-cookie'] = proxyRes.headers['set-cookie'].map((cookie) =>
-          cookie
-            .replace(/SameSite=Lax/gi, 'SameSite=None; Secure')
-            .replace(/SameSite=Strict/gi, 'SameSite=None; Secure')
-            .replace(/Domain=[^;]+;?/gi, '')
-        );
+      const contentType = proxyRes.headers['content-type'] || '';
+      const isText = /text\/|javascript|json|xml|svg/i.test(contentType);
+      if (!isText) {
+        return responseBuffer;
       }
-    },
+
+      res.removeHeader('Content-Encoding');
+      delete proxyRes.headers['content-encoding'];
+
+      const host = req.get('host');
+      const hostOrigin = req.protocol + '://' + host;
+
+      let text = responseBuffer.toString('utf8');
+      text = text.split('https://leskadr.ispringonline.ru').join(hostOrigin);
+      text = text.split('http://leskadr.ispringonline.ru').join(hostOrigin);
+      text = text.split('https:\\/\\/leskadr.ispringonline.ru').join(hostOrigin.replace(/\//g, '\\/'));
+      text = text.split('http:\\/\\/leskadr.ispringonline.ru').join(hostOrigin.replace(/\//g, '\\/'));
+      text = text.split('//leskadr.ispringonline.ru').join('//' + host);
+      text = text.split('leskadr.ispringonline.ru').join(host);
+
+      return text;
+    }),
+
+
+
     error: (err, req, res) => {
       console.error('[ОШИБКА ПРОКСИ]:', err.message);
       if (res && typeof res.status === 'function' && !res.headersSent) {
@@ -136,6 +178,9 @@ const ispringProxy = createProxyMiddleware({
     }
   }
 });
+
+
+
 
 app.use('/', ispringProxy);
 
